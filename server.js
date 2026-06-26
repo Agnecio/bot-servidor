@@ -1,41 +1,57 @@
-const WebSocket = require('ws');
-// Usamos a porta que a plataforma gratuita nos der, ou a 8080 por padrão
-const PORT = process.env.PORT || 8080;
-const wss = new WebSocket.Server({ port: PORT });
+import { WebSocketServer } from 'ws'; // Formato moderno de importação
 
-console.log(`=== Servidor da Nuvem Ativo na Porta ${PORT} ===`);
+const PORT = process.env.PORT || 8080;
+const wss = new WebSocketServer({ port: PORT });
+
+let agenteLocal = null;
 
 wss.on('connection', (ws) => {
-    console.log("[CONECTADO] Seu WhatsApp local se conectou à inteligência na nuvem.");
+    console.log("[CONECTADO] Alguém se conectou ao servidor da nuvem.");
 
     ws.on('message', (message) => {
-        const dados = JSON.parse(message);
+        try {
+            const dados = JSON.parse(message);
 
-        // Quando o seu celular receber uma mensagem, ele envia para cá
-        if (dados.tipo === 'mensagem_recebida') {
-            console.log(`Processando texto: "${dados.texto}" enviado por ${dados.cliente}`);
+            // 1. Se a mensagem veio do WhatsApp (através do seu PC local)
+            if (dados.tipo === 'mensagem_recebida') {
+                console.log(`Mensagem recebida do cliente ${dados.cliente}: "${dados.texto}"`);
+                
+                // MENTE DO BOT: Aqui você cria as respostas automáticas
+                let respostaTexto = "Desculpe, não entendi.";
+                const textoUsuario = dados.texto.toLowerCase().trim();
 
-            let resposta = "";
+                if (textoUsuario === 'oi' || textoUsuario === 'olá') {
+                    respostaTexto = "Olá! Eu sou o seu assistente inteligente rodando na nuvem. Como posso ajudar?";
+                } else if (textoUsuario === 'ajuda') {
+                    respostaTexto = "Comandos disponíveis:\n1. oi\n2. ajuda";
+                }
 
-            // --- COLOQUE OS COMANDOS DO SEU BOT AQUI ---
-            if (dados.texto.toLowerCase() === 'oi') {
-                resposta = `Olá! Teste de bot 100% gratuito rodando pela minha internet.`;
-            } else if (dados.texto.toLowerCase() === 'ajuda') {
-                resposta = `Menu de Ajuda:\n1. Digite 'oi'\n2. Desligue minha net para ver se caio!`;
+                // Devolve a resposta para o seu PC (agente local) enviar ao cliente
+                if (agenteLocal && agenteLocal.readyState === ws.OPEN) {
+                    agenteLocal.send(JSON.stringify({
+                        tipo: 'enviar_resposta',
+                        cliente: dados.cliente,
+                        texto: respostaTexto
+                    }));
+                }
+            } 
+            // 2. Identifica se quem se conectou foi o seu script do PC (bot-local.js)
+            else if (dados.tipo === 'identificar_agente') {
+                agenteLocal = ws;
+                console.log("[OK] Seu WhatsApp local se conectou à inteligência na nuvem.");
             }
 
-            // Se o bot tiver uma resposta, manda de volta para o celular enviar ao cliente
-            if (resposta !== "") {
-                ws.send(JSON.stringify({
-                    tipo: 'enviar_resposta',
-                    cliente: dados.cliente,
-                    texto: resposta
-                }));
-            }
+        } catch (erro) {
+            console.error("Erro ao processar mensagem:", erro);
         }
     });
 
     ws.on('close', () => {
-        console.log("[DESCONECTADO] O aparelho local perdeu o sinal.");
+        if (ws === agenteLocal) {
+            agenteLocal = null;
+            console.log("[DESCONECTADO] O WhatsApp local perdeu a conexão com a nuvem.");
+        }
     });
 });
+
+console.log(`=== Servidor da Nuvem Ativo na Porta ${PORT} ===`);
